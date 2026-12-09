@@ -25,7 +25,7 @@ library(knitr)
 source("R/mkt.R")
 ```
 
-> **All data are simulated** by `R/simulate_genes.R`. Gene names, populations
+> **All data are simulated** by `data-raw/simulate_genes.R`. Gene names, populations
 > and counts are synthetic. The generator gives highly tissue-specific genes
 > (especially reproductive tissues) extra adaptive divergence, so the analysis
 > has a known answer to recover.
