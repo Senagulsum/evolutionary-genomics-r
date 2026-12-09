@@ -1,0 +1,126 @@
+---
+title: "Adaptive evolution of tissue-specific genes"
+subtitle: "McDonald–Kreitman tests and dN/dS on simulated population-genomic data"
+output:
+  html_document:
+    toc: true
+    toc_float: true
+    theme: flatly
+    code_folding: hide
+    df_print: kable
+---
+
+```{r setup, include = FALSE}
+knitr::opts_chunk$set(echo = TRUE, message = FALSE, warning = FALSE,
+                      fig.width = 9, fig.height = 4.5, dpi = 110)
+# Paths are relative to the repository root (run_all.R sets knit_root_dir)
+set.seed(1)
+```
+
+```{r packages}
+library(dplyr)
+library(ggplot2)
+library(readr)
+library(knitr)
+source("R/mkt.R")
+```
+
+> **All data are simulated** by `R/simulate_genes.R`. Gene names, populations
+> and counts are synthetic. The generator gives highly tissue-specific genes
+> (especially reproductive tissues) extra adaptive divergence, so the analysis
+> has a known answer to recover.
+
+## 1. Data
+
+```{r data}
+genes <- read_csv("data/simulated_sample.csv", show_col_types = FALSE)
+genes |>
+  group_by(pop) |>
+  summarise(genes = n(), across(c(Pi, P0, Di, D0), sum))
+```
+
+```{r tau, fig.height = 3.5}
+genes |> distinct(gene, tau, top_tissue) |>
+  ggplot(aes(tau)) +
+  geom_histogram(bins = 30, fill = "#41ab5d") +
+  geom_vline(xintercept = 0.8, linetype = 2) +
+  labs(x = "Tissue specificity (tau)", y = "Genes",
+       title = "Genes with tau ≥ 0.8 are treated as tissue-specific") +
+  theme_minimal()
+```
+
+## 2. Gene-level MKT
+
+For each gene and population: α = 1 − (D0·Pi)/(Di·P0), neutrality index,
+Fisher's exact test on the 2×2 table, and Benjamini–Hochberg correction
+within population. ω = Ka/Ks from divergence.
+
+```{r gene-mkt}
+mkt <- gene_level_mkt(genes)
+mkt |>
+  group_by(pop) |>
+  summarise(tested = sum(!is.na(fisher_p)),
+            nominal_p05 = sum(fisher_p < 0.05, na.rm = TRUE),
+            bh_q05 = sum(fisher_p_bh < 0.05, na.rm = TRUE),
+            median_omega = round(median(omega, na.rm = TRUE), 3))
+```
+
+Single genes rarely carry enough polymorphisms for a significant test, which is
+why pooled estimates (next section) are standard.
+
+## 3. Tissue-specific genes vs the rest of the genome
+
+```{r groups}
+cmp <- compare_groups(mkt, tau_cutoff = 0.8, n_boot = 500)
+cmp$pooled |> mutate(across(c(alpha, ci_low, ci_high), ~ round(.x, 3)))
+```
+
+```{r pooled-plot, fig.height = 3.8}
+cmp$pooled |>
+  ggplot(aes(pop, alpha, colour = group)) +
+  geom_pointrange(aes(ymin = ci_low, ymax = ci_high),
+                  position = position_dodge(width = 0.4)) +
+  scale_colour_manual(values = c(`tissue-specific` = "#d7301f", `genome rest` = "grey40")) +
+  labs(x = NULL, y = "Pooled α (bootstrap 95% CI)", colour = NULL,
+       title = "Proportion of adaptive non-synonymous substitutions") +
+  theme_minimal()
+```
+
+```{r omega}
+cmp$omega_tests |> mutate(across(where(is.numeric), ~ signif(.x, 3)))
+```
+
+```{r omega-plot}
+cmp$data |>
+  filter(!is.na(omega)) |>
+  ggplot(aes(group, omega, fill = group)) +
+  geom_violin(alpha = 0.5, colour = NA) +
+  geom_boxplot(width = 0.15, outlier.size = 0.4) +
+  scale_y_log10() +
+  facet_wrap(~ pop) +
+  scale_fill_manual(values = c(`tissue-specific` = "#d7301f", `genome rest` = "grey60"),
+                    guide = "none") +
+  labs(x = NULL, y = "ω = Ka/Ks (log scale)") +
+  theme_minimal()
+```
+
+## 4. By tissue
+
+Pooled α for tissue-specific genes grouped by the tissue of highest
+expression (counts summed across the three populations).
+
+```{r tissue}
+mkt |>
+  filter(tau >= 0.8) |>
+  group_by(top_tissue) |>
+  group_modify(\(d, k) pooled_alpha(d, 500)) |>
+  ungroup() |>
+  arrange(desc(alpha)) |>
+  mutate(across(c(alpha, ci_low, ci_high), ~ round(.x, 3)))
+```
+
+## Session info
+
+```{r session}
+sessionInfo()
+```
